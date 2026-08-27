@@ -1,0 +1,45 @@
+ROT-VORHER -- und wo es keins gab.
+
+Dieses Protokoll ist geteilt, weil die Wahrheit geteilt ist. Ein Dokument, das
+"rot vorher" ueber die ganze Arbeit behauptet, waere hier falsch, und ein
+gefaelschtes rotes Log waere schlimmer als gar keins.
+
+
+ROT ZUERST -- die Hydraulik
+---------------------------
+test/hydraulics.test.js wurde VOR src/hydraulics/gga.js, headloss.js und
+network.js geschrieben und lief gegen nichts. Die Erwartungswerte darin sind
+geschlossene Formeln, die im Test selbst ausgeschrieben stehen (Hazen-Williams
+als 10.667*L/(C^1.852*d^4.871)), plus die Erhaltungssaetze. Beim ersten Lauf
+scheiterte die Datei vollstaendig, weil die Module fehlten; danach liefen 14 von
+14 beim ersten Versuch durch.
+
+Ebenso rot zuerst:
+  * der Spike auf die duennbesetzte Algebra, gegen einen dichten Loeser und
+    konjugierte Gradienten geprueft, bevor irgendetwas Hydraulisches entstand
+  * das Vergleichsnetz Two-Loop mit seiner VEROEFFENTLICHTEN Optimalloesung als
+    Praedikat: die 30-m-Bedingung muss an jedem Knoten halten
+
+
+NICHT ROT ZUERST -- die Analyseschicht
+--------------------------------------
+src/analysis/* und src/leak/* entstanden erkundend, mit einem laufenden
+Messgeruest statt mit Proben. Das war eine bewusste Spike-Fahrt in einem Feld,
+in dem ich die richtige FRAGE erst finden musste -- und es hat sich gelohnt:
+genau dieses Vorgehen hat den schwersten Befund des Projekts erzeugt, naemlich
+dass die Stabilitaetspruefung eine falsche Antwort mit 100 % Stabilitaet
+bestaetigte.
+
+Die Proben (test/analysis.test.js, 34 Stueck) kamen DANACH und schreiben das
+Verhalten fest, inklusive der Korrektur. Sie sind damit Absicherung, nicht
+Beleg fuer die Reihenfolge. Wer wissen will, ob die Analyseschicht stimmt,
+liest nicht diese Datei, sondern den Prueftstand in src/analysis/evaluate.js:
+dort wird ein Leck an einer BEKANNTEN Stelle gepflanzt und die Trefferquote
+gemessen. Das ist der einzige Beleg, der bei einem inversen Verfahren zaehlt.
+
+
+DER AKTUELLE STAND
+------------------
+48 Proben, alle gruen. Die Zahlen, die der Prueftstand liefert, stehen in der
+README und sind unbequem: der exakte Knoten steht bei einem 2-l/s-Leck in 8 %
+der Faelle an erster Stelle. Das ist gemessen, nicht behauptet.

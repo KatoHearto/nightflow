@@ -1,0 +1,11 @@
+{
+  "name": "nightflow",
+  "version": "0.1.0",
+  "description": "Find the water a city is losing. A hydraulic solver, leak localisation, and an honest account of when it cannot tell you.",
+  "type": "module",
+  "bin": { "nightflow": "./cli.mjs" },
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=18.0.0" },
+  "license": "MIT",
+  "author": "KatoHearto"
+}

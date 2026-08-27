@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nightflow -- find the water a city is losing</title>
+<meta name="description" content="Thirty per cent of the world's treated water never reaches anyone. A hydraulic solver, leak localisation from a handful of pressure sensors, and an honest account of when it cannot tell you where. No dependencies, no network.">
+<meta name="color-scheme" content="dark light">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%230a1013'/><path d='M2 3h12M2 8h12M2 13h12M5 3v10M11 3v10' stroke='%232f5f6b' stroke-width='1'/><circle cx='11' cy='8' r='2.6' fill='%23e0653a'/></svg>">
+</head>
+<body>
+
+<header class="masthead">
+  <div class="mast-id">
+    <h1>nightflow</h1>
+    <p class="tagline">The water is leaving. The question is where.</p>
+  </div>
+  <div class="mast-thesis">
+    <p>
+      <strong>346 million cubic metres a day</strong> — about thirty per cent of all the water pumped
+      into distribution networks — never reaches anyone. It was abstracted, treated, chlorinated and
+      pressurised, and then it ran into the ground. At a conservative 0.31 USD per cubic metre that is
+      <strong>39 billion dollars a year</strong>.
+    </p>
+    <p>
+      The leak is two metres down. You do not find it by looking; you find it by arithmetic, from a
+      meter at the district inlet and a handful of pressure sensors. This does that arithmetic — and,
+      more importantly, tells you when the arithmetic cannot answer.
+    </p>
+  </div>
+  <div class="mast-numbers" id="mast-numbers"></div>
+</header>
+
+<main>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span class="numeral">I</span>
+      <h2>The district</h2>
+      <p>
+        A synthetic town: a reservoir on a hill, a trunk main, streets that taper as they run away
+        from it, and a service tank at the far end. Pressure is drawn on the map. Click any junction
+        to put a leak there and watch what the sensors see.
+      </p>
+    </div>
+    <canvas id="map" class="map" aria-label="Map of the water network, coloured by pressure, with sensors and leak candidates marked"></canvas>
+    <div class="legend" id="legend"></div>
+    <div class="controls">
+      <label class="ctl"><span class="engraved">LEAK SIZE</span>
+        <input type="range" id="leak-size" min="1" max="40" step="1" value="8"><output id="leak-size-o"></output></label>
+      <label class="ctl"><span class="engraved">SENSORS</span>
+        <input type="range" id="sensor-count" min="3" max="16" step="1" value="5"><output id="sensor-count-o"></output></label>
+      <label class="ctl"><span class="engraved">DEMAND UNCERTAINTY</span>
+        <input type="range" id="demand-sigma" min="0" max="40" step="1" value="15"><output id="demand-sigma-o"></output></label>
+      <label class="ctl"><span class="engraved">SENSOR NOISE</span>
+        <input type="range" id="noise" min="0" max="10" step="1" value="2"><output id="noise-o"></output></label>
+      <div class="ctl ctl-actions">
+        <span class="engraved">SENSOR LAYOUT</span>
+        <span class="chips">
+          <button type="button" id="btn-rule" class="on">rule of thumb</button>
+          <button type="button" id="btn-greedy">optimised</button>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span class="numeral">II</span>
+      <h2>What the sensors say, and what it is worth</h2>
+      <p>
+        The ranking is easy. The hard part is that the residual it works from is the difference
+        between a measurement and a <em>model</em>, and the model's demands are estimates. A street
+        where more people than usual watered the garden produces a residual that looks exactly like a
+        leak. So every ranking here is put through three tests before it is shown.
+      </p>
+    </div>
+    <div class="verdict-row">
+      <div class="verdict" id="verdict"></div>
+      <table class="readout" id="tests"></table>
+    </div>
+    <ol class="itinerary" id="itinerary"></ol>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span class="numeral">III</span>
+      <h2>The night</h2>
+      <p>
+        Between two and four in the morning almost nobody uses water, so whatever still flows into the
+        district is mostly running into the ground. That single observation is how leakage has been
+        quantified for forty years, and it needs one meter rather than a model.
+      </p>
+    </div>
+    <canvas id="night" class="chart" aria-label="Inlet flow and leak flow over twenty-four hours, with the night window marked"></canvas>
+    <table class="readout" id="night-readout"></table>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span class="numeral">IV</span>
+      <h2>How well this actually works</h2>
+      <p>
+        Measured, not claimed: a leak is planted at every junction in turn, where the truth is known
+        because it was put there, and the method is asked to find it. These are the numbers the design
+        is built around, and they are the reason the output above is an itinerary rather than a pipe.
+      </p>
+    </div>
+    <div id="bench"></div>
+  </section>
+
+</main>
+
+<footer>
+  <section>
+    <h2 class="engraved">WHAT THIS CAN AND CANNOT DO</h2>
+    <ul id="limits"></ul>
+  </section>
+  <section>
+    <h2 class="engraved">WHERE THE NUMBERS COME FROM</h2>
+    <ul class="sources" id="sources"></ul>
+  </section>
+  <p class="colophon">
+    No dependencies, no build step, no network, no account. A distribution model is critical
+    infrastructure and does not leave the machine it is read on. The command-line tool in the same
+    repository reads EPANET INP files and shares this exact engine.
+    <a href="https://github.com/KatoHearto/nightflow">Source</a> &middot; MIT.
+  </p>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

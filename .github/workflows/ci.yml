@@ -1,0 +1,202 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      # No argument: passing "test/*.test.js" makes Node resolve the glob
+      # itself, which it only learned to do in 21.
+      - run: node --test
+
+  physics:
+    name: the conservation laws must hold
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # These are not tests of the code. They are the physics the code claims
+      # to obey, written apart from the suite so a refactor has to pass both.
+
+      - name: Mass balances at every node to machine precision
+        run: |
+          node --input-type=module -e "
+            import { town } from './src/networks/town.js';
+            import { solveSteadyState } from './src/hydraulics/gga.js';
+            const r = solveSteadyState(town());
+            console.log(\`worst node imbalance \${r.balance.worst.toExponential(2)} m3/s at \${r.balance.worstNode}\`);
+            if (!(Math.abs(r.balance.worst) < 1e-12)) process.exit(1);
+          "
+
+      - name: Energy sums to zero around every loop
+        run: |
+          node --input-type=module -e "
+            import { town } from './src/networks/town.js';
+            import { solveSteadyState, findLoops, loopEnergyError } from './src/hydraulics/gga.js';
+            const net = town();
+            const r = solveSteadyState(net);
+            const loops = findLoops(net);
+            const worst = Math.max(...loops.map(l => Math.abs(loopEnergyError(net, r, l))));
+            console.log(\`\${loops.length} loops, worst closure \${worst.toExponential(2)} m\`);
+            if (!(worst < 1e-9)) process.exit(1);
+          "
+
+      - name: The published Two-Loop optimum still satisfies its own constraint
+        run: |
+          node --input-type=module -e "
+            import { twoLoop, pressureCheck } from './src/networks/twoloop.js';
+            import { solveSteadyState } from './src/hydraulics/gga.js';
+            const net = twoLoop();
+            const r = solveSteadyState(net);
+            const c = pressureCheck(net, r);
+            console.log(\`all nodes above 30 m: \${c.ok}; tightest slack \${c.tightest.slack.toFixed(3)} m at node \${c.tightest.id}\`);
+            console.log(\`reservoir outflow \${(r.balance.supply[0].outflow*3600).toFixed(1)} m3/h (published demand is 1120)\`);
+            if (!c.ok) process.exit(1);
+            if (c.tightest.slack > 1) { console.error('a cost optimum must bind somewhere'); process.exit(1); }
+            if (Math.abs(r.balance.supply[0].outflow*3600 - 1120) > 0.01) process.exit(1);
+          "
+
+      - name: Three independent linear solvers agree
+        run: |
+          node --input-type=module -e "
+            import { SymPattern, symbolic, LdlSolver, denseSolve, conjugateGradient } from './src/core/linalg.js';
+            const n = 120, p = new SymPattern(n);
+            for (let i = 0; i + 1 < n; i++) p.link(i, i + 1);
+            for (let i = 0; i + 11 < n; i++) p.link(i, i + 11);
+            const off = new Map(); const diag = new Float64Array(n).fill(1e-3);
+            for (const e of p.edges) { const i = Math.floor(e/n), j = e%n; off.set(i*n+j, -1.5); diag[i]+=1.5; diag[j]+=1.5; }
+            const b = Float64Array.from({length:n}, (_, i) => Math.sin(i));
+            const s = new LdlSolver(symbolic(p)); s.factor(diag, off);
+            const x = s.solve(b), xd = denseSolve(diag, off, n, b), cg = conjugateGradient(diag, off, n, b);
+            const d = (u,v) => Math.max(...u.map((a,i)=>Math.abs(a-v[i])));
+            console.log(\`sparse vs dense \${d(x,xd).toExponential(2)}, sparse vs CG \${d(x,cg.x).toExponential(2)}\`);
+            if (d(x,xd) > 1e-8 || d(x,cg.x) > 1e-8) process.exit(1);
+          "
+
+  honesty:
+    name: the tool must not overclaim
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The benchmark still reports what it measures
+        run: |
+          node --input-type=module -e "
+            import { town, defaultSensors } from './src/networks/town.js';
+            import { benchmark } from './src/analysis/evaluate.js';
+            const net = town();
+            for (const leak of [2, 20]) {
+              const b = benchmark(net, { sensors: defaultSensors(net, 5), leakLps: leak, sample: 30, sensorNoiseM: 0.01 });
+              console.log(\`\${leak} l/s -> top1 \${(b.top1*100).toFixed(0)} %, within one pipe \${(b.within1Hop*100).toFixed(0)} %\`);
+              if (b.within1Hop < b.top1) process.exit(1);
+            }
+          "
+
+      - name: A big leak is easier to find than a small one
+        run: |
+          node --input-type=module -e "
+            import { town, defaultSensors } from './src/networks/town.js';
+            import { benchmark } from './src/analysis/evaluate.js';
+            const net = town(); const s = defaultSensors(net, 5);
+            const a = benchmark(net, { sensors: s, leakLps: 2, sample: 25, sensorNoiseM: 0.01 });
+            const b = benchmark(net, { sensors: s, leakLps: 20, sample: 25, sensorNoiseM: 0.01 });
+            console.log(\`top5 goes \${(a.top5*100).toFixed(0)} % -> \${(b.top5*100).toFixed(0)} %\`);
+            if (b.top5 < a.top5) process.exit(1);
+          "
+
+      - name: A stable answer alone never earns a "localised" verdict
+        run: |
+          node --input-type=module -e "
+            import { town, defaultSensors } from './src/networks/town.js';
+            import { solveSteadyState } from './src/hydraulics/gga.js';
+            import { sensitivityMatrix } from './src/analysis/sensitivity.js';
+            import { demandStressTest } from './src/analysis/uncertainty.js';
+            import { withLeakAt } from './src/analysis/evaluate.js';
+            const net = town(); const base = solveSteadyState(net);
+            const sensors = defaultSensors(net, 4);
+            const sens = sensitivityMatrix(net, base, sensors);
+            const dem = sens.candidates.map(id => net.node(id).demand);
+            let checked = 0;
+            for (const truth of ['J5-3','J2-2','J7-4','J1-1']) {
+              const n = net.node(truth); const p = base.head[n.index] - n.elevation;
+              const planted = withLeakAt(net, base, truth, { coefficient: 0.02 / p ** 1.15, exponent: 1.15 });
+              const res = sensors.map(id => planted.result.head[net.node(id).index] - base.head[net.node(id).index]);
+              const st = demandStressTest({ sensAll: sens, sensCandidates: sens, residual: res, baseDemands: dem, draws: 200 });
+              console.log(\`\${truth}: verdict \${st.verdict}, stability \${(st.stability*100).toFixed(0)} %, margin \${(st.margin*100).toFixed(1)} %, set \${st.plausibleSet.size}\`);
+              if (st.verdict === 'localised' && (st.margin < 0.05 || st.plausibleSet.size > 3)) {
+                console.error('a localised verdict was issued without a margin or a small plausible set');
+                process.exit(1);
+              }
+              checked++;
+            }
+            if (!checked) process.exit(1);
+          "
+
+      - name: Every method states what it cannot do
+        run: |
+          node --input-type=module -e "
+            import { METHOD_LIMITS } from './src/analysis/limits.js';
+            const bad = Object.entries(METHOD_LIMITS).filter(([, m]) => !m.does || !m.cannot || !m.failsWhen || m.cannot.length < 30);
+            console.log(\`\${Object.keys(METHOD_LIMITS).length} methods, \${bad.length} without a stated limit\`);
+            if (bad.length) { console.error(bad.map(b => b[0]).join(', ')); process.exit(1); }
+          "
+
+      - name: An INP file reports what it could not read
+        run: |
+          node --input-type=module -e "
+            import { readInp } from './src/io/inp.js';
+            const text = ['[TITLE]','t','[JUNCTIONS]',' J1 10 5','[RESERVOIRS]',' R1 100',
+                          '[PIPES]',' P1 R1 J1 1000 300 130 0 Open','[RULES]',' RULE 1',
+                          '[OPTIONS]',' Units LPS',' Headloss H-W','[END]'].join('\n');
+            const { ledger } = readInp(text);
+            console.log(\`ignored: \${ledger.ignoredSections.map(s => s.section).join(', ') || 'none'}\`);
+            if (!ledger.ignoredSections.some(s => s.section === 'RULES')) {
+              console.error('a RULES section was dropped without being reported');
+              process.exit(1);
+            }
+          "
+
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, physics, honesty]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          # The repository is the site. No build step means nothing can go
+          # wrong between the tested source and the published page.
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
